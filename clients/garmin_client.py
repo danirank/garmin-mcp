@@ -47,6 +47,8 @@ HRV_DAILY_PATH = "/hrv-service/hrv/{date}"
 BODY_BATTERY_DAILY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
 ACTIVITIES_SEARCH_PATH = "/activitylist-service/activities/search/activities"
 ACTIVITY_PATH = "/activity-service/activity/{activity_id}"
+DAILY_SUMMARIES_PATH = "/usersummary-service/v2/dailysummaries"
+HRV_RANGE_PATH = "/hrv-service/hrv/daily/{start}/{end}"
 
 
 class GarminClient:
@@ -123,6 +125,29 @@ class GarminClient:
         """Return one activity's summary, or None if Garmin returns no content."""
         data = self.get_json(ACTIVITY_PATH.format(activity_id=activity_id))
         return _object_or_none(data, "activity")
+
+    def get_daily_summaries(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
+        """Return the daily summaries in a date range (days without data are absent)."""
+        data = self.get_json(
+            DAILY_SUMMARIES_PATH,
+            params={"startDate": start_date.isoformat(), "endDate": end_date.isoformat()},
+        )
+        if data is None:
+            return []
+        if not isinstance(data, dict):
+            raise GarminResponseError("Garmin returned an unexpected daily summaries shape.")
+        return _list_of_objects(data.get("data"), "daily summaries")
+
+    def get_hrv_range(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
+        """Return the nightly HRV summaries in a date range (nights without data are absent)."""
+        data = self.get_json(
+            HRV_RANGE_PATH.format(start=start_date.isoformat(), end=end_date.isoformat())
+        )
+        if data is None:
+            return []
+        if not isinstance(data, dict):
+            raise GarminResponseError("Garmin returned an unexpected HRV range shape.")
+        return _list_of_objects(data.get("hrvSummaries"), "HRV range")
 
     def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         """GET a Personal API path and return decoded JSON, or None for an empty response."""
@@ -201,6 +226,14 @@ def _object_or_none(data: Any, what: str) -> dict[str, Any] | None:
     if data is None:
         return None
     if not isinstance(data, dict):
+        raise GarminResponseError(f"Garmin returned an unexpected {what} payload shape.")
+    return data
+
+
+def _list_of_objects(data: Any, what: str) -> list[dict[str, Any]]:
+    if data is None:
+        return []
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
         raise GarminResponseError(f"Garmin returned an unexpected {what} payload shape.")
     return data
 

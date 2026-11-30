@@ -13,6 +13,7 @@ from tools.activity_details import bp as activity_details_bp
 from tools.daily_health import bp as daily_health_bp
 from tools.recovery import bp as recovery_bp
 from tools.sleep import bp as sleep_bp
+from tools.trends import bp as trends_bp
 
 # httpx logs full request URLs at INFO; keep third-party HTTP logging quiet.
 for _name in ("httpx", "httpcore"):
@@ -24,3 +25,4 @@ app.register_blueprint(daily_health_bp)
 app.register_blueprint(recovery_bp)
 app.register_blueprint(activities_bp)
 app.register_blueprint(activity_details_bp)
+app.register_blueprint(trends_bp)

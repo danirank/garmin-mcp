@@ -52,6 +52,16 @@ def snake_case(name: str) -> str:
     return _CAMEL_BOUNDARY.sub("_", name).lower()
 
 
+def non_negative_or_none(value: Any) -> Any:
+    """Garmin uses negative stress levels (-1, -2) for "not enough data" and "activity"."""
+    if isinstance(value, int | float) and not isinstance(value, bool) and value < 0:
+        return None
+    return value
+
+
+StressLevel = Annotated[int | None, BeforeValidator(non_negative_or_none)]
+
+
 def round_seconds(value: float | None) -> int | None:
     return None if value is None else round(value)
 

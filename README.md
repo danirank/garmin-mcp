@@ -18,7 +18,7 @@ All analysis and recommendations belong to the consuming agent.
 | `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily?startDate=&endDate=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities?startDate=&endDate=&start=&limit=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Implemented; verified locally against real data (2026-11-30) |
-| `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
+| `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries?startDate=&endDate=`, `GET /hrv-service/hrv/daily/{start}/{end}` | Implemented; verified locally against real data (2026-11-30) |
 
 Garmin's Personal API does not expose training readiness, training status or recovery time.
 
@@ -43,6 +43,14 @@ temperature (wrist sensor, so usually well above air temperature), training effe
 self-reported RPE (1-10) and feel, and run/walk segments. The Personal API has no lap,
 HR-zone or weather sub-resources for activities (they return 404); `/details` exists but is a
 per-sample time series plus GPS track and is deliberately not exposed.
+
+`get_health_trends` covers up to 366 days with two Garmin calls. It returns a summary (per-day
+averages over days with data) and rows: one per day for ranges up to 31 days, otherwise one per
+Monday-to-Sunday week (a full year is ~53 rows, ~28 KB). `days_with_data` and `hrv_nights` show
+coverage; days without data are not counted as zero. Notes on the v2 daily summaries: movement
+values are nested (`{"value", "goal", "distanceInMeters"}`) and stress qualifiers are lower case,
+which the tool normalises to upper case like the other tools. There is no sleep range endpoint in
+the Personal API (404), so sleep is not part of the trends; use `get_sleep` per date.
 
 ## Architecture
 

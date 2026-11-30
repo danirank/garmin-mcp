@@ -21,6 +21,7 @@ def functions() -> dict:
         ("get_recovery", ["date"]),
         ("get_activities", ["start_date", "end_date"]),
         ("get_activity_details", ["activity_id"]),
+        ("get_health_trends", ["start_date", "end_date"]),
     ],
 )
 def test_tool_is_registered_as_mcp_tool(

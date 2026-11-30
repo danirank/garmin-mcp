@@ -12,21 +12,18 @@ and None (JSON null) always means "no value from Garmin", never zero.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BeforeValidator, Field
+from pydantic import Field
 
-from models.common import GarminModel, LocalTimestamp, OutputModel, UtcTimestamp, round_1
-
-
-def _non_negative_or_none(value: Any) -> Any:
-    """Garmin uses negative stress levels (-1, -2) for "not enough data" and "activity"."""
-    if isinstance(value, int | float) and not isinstance(value, bool) and value < 0:
-        return None
-    return value
-
-
-StressLevel = Annotated[int | None, BeforeValidator(_non_negative_or_none)]
+from models.common import (
+    GarminModel,
+    LocalTimestamp,
+    OutputModel,
+    StressLevel,
+    UtcTimestamp,
+    round_1,
+)
 
 
 class GarminDailySummary(GarminModel):
