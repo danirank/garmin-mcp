@@ -16,7 +16,7 @@ All analysis and recommendations belong to the consuming agent.
 | `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented; verified locally against real data (2026-11-30) |
 | `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily?calendarDate=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily?startDate=&endDate=` | Implemented; verified locally against real data (2026-11-30) |
-| `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities` | Planned |
+| `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities?startDate=&endDate=&start=&limit=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Planned |
 | `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
 
@@ -31,6 +31,11 @@ HRV is only available from the HRV endpoint, not from the sleep or daily summary
 5-minute readings, plus the Body Battery level samples and events (sleep, recovery, activities)
 for the day. A 404 or empty response from one of the two sources sets that part to `null`
 instead of failing the whole call.
+
+`get_activities` lists activities that started in an inclusive date range (at most 366 days),
+newest first, capped at 50 with a `truncated` flag. GPS coordinates, `locationName` and owner
+details (name, id, profile images) are never returned. Note that Garmin's default activity
+names often include the place (e.g. "<City> Running"); names are returned as Garmin stores them.
 
 ## Architecture
 

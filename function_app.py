@@ -8,6 +8,7 @@ import logging
 
 import azure.functions as func
 
+from tools.activities import bp as activities_bp
 from tools.daily_health import bp as daily_health_bp
 from tools.recovery import bp as recovery_bp
 from tools.sleep import bp as sleep_bp
@@ -20,3 +21,4 @@ app = func.FunctionApp()
 app.register_blueprint(sleep_bp)
 app.register_blueprint(daily_health_bp)
 app.register_blueprint(recovery_bp)
+app.register_blueprint(activities_bp)

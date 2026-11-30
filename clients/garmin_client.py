@@ -45,6 +45,7 @@ SLEEP_DAILY_PATH = "/sleep-service/sleep/dailySleep"
 DAILY_SUMMARY_PATH = "/usersummary-service/usersummary/daily"
 HRV_DAILY_PATH = "/hrv-service/hrv/{date}"
 BODY_BATTERY_DAILY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
+ACTIVITIES_SEARCH_PATH = "/activitylist-service/activities/search/activities"
 
 
 class GarminClient:
@@ -98,6 +99,24 @@ class GarminClient:
             if report.get("date") in (None, day):
                 return report
         return None
+
+    def get_activities(self, start_date: date, end_date: date, limit: int) -> list[dict[str, Any]]:
+        """Return up to `limit` activities that started between the dates (inclusive), newest
+        first."""
+        data = self.get_json(
+            ACTIVITIES_SEARCH_PATH,
+            params={
+                "startDate": start_date.isoformat(),
+                "endDate": end_date.isoformat(),
+                "start": 0,
+                "limit": limit,
+            },
+        )
+        if data is None:
+            return []
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise GarminResponseError("Garmin returned an unexpected activity list payload shape.")
+        return data
 
     def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         """GET a Personal API path and return decoded JSON, or None for an empty response."""

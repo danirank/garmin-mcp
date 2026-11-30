@@ -13,8 +13,18 @@ def functions() -> dict:
     return {function.get_function_name(): function for function in app.get_functions()}
 
 
-@pytest.mark.parametrize("tool_name", ["get_sleep", "get_daily_health", "get_recovery"])
-def test_tool_is_registered_as_mcp_tool(functions: dict, tool_name: str) -> None:
+@pytest.mark.parametrize(
+    ("tool_name", "required_properties"),
+    [
+        ("get_sleep", ["date"]),
+        ("get_daily_health", ["date"]),
+        ("get_recovery", ["date"]),
+        ("get_activities", ["start_date", "end_date"]),
+    ],
+)
+def test_tool_is_registered_as_mcp_tool(
+    functions: dict, tool_name: str, required_properties: list[str]
+) -> None:
     assert tool_name in functions
 
     bindings = [binding.get_dict_repr() for binding in functions[tool_name].get_bindings()]
@@ -22,11 +32,8 @@ def test_tool_is_registered_as_mcp_tool(functions: dict, tool_name: str) -> None
     assert trigger["toolName"] == tool_name
     assert trigger["description"]
     properties = json.loads(trigger["toolProperties"])
-    assert properties == [
-        {
-            "propertyName": "date",
-            "propertyType": "string",
-            "description": "Calendar date in YYYY-MM-DD format, e.g. 2026-11-29.",
-            "isRequired": True,
-        }
-    ]
+    assert [p["propertyName"] for p in properties] == required_properties
+    for prop in properties:
+        assert prop["propertyType"] == "string"
+        assert prop["isRequired"] is True
+        assert "YYYY-MM-DD" in prop["description"]
