@@ -13,7 +13,7 @@ All analysis and recommendations belong to the consuming agent.
 
 | Tool | Garmin endpoint | Status |
 |---|---|---|
-| `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented, unit tested; not yet verified against real data |
+| `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented, unit tested; runs locally and is listed and callable via MCP Inspector (Core Tools 4.17.0); not yet verified against real data |
 | `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily` | Planned |
 | `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily` | Planned |
 | `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities` | Planned |
