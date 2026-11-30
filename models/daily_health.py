@@ -16,7 +16,7 @@ from typing import Annotated, Any
 
 from pydantic import BeforeValidator, Field
 
-from models.common import GarminModel, LocalTimestamp, OutputModel, UtcTimestamp
+from models.common import GarminModel, LocalTimestamp, OutputModel, UtcTimestamp, round_1
 
 
 def _non_negative_or_none(value: Any) -> Any:
@@ -27,11 +27,6 @@ def _non_negative_or_none(value: Any) -> Any:
 
 
 StressLevel = Annotated[int | None, BeforeValidator(_non_negative_or_none)]
-
-
-def _round_1(value: float | None) -> float | None:
-    """Garmin reports floors with five decimals; one is plenty."""
-    return None if value is None else round(value, 1)
 
 
 class GarminDailySummary(GarminModel):
@@ -214,8 +209,8 @@ class DailyHealthSummary(OutputModel):
                 steps=s.total_steps,
                 step_goal=s.daily_step_goal,
                 distance_meters=s.total_distance_meters,
-                floors_ascended=_round_1(s.floors_ascended),
-                floors_descended=_round_1(s.floors_descended),
+                floors_ascended=round_1(s.floors_ascended),
+                floors_descended=round_1(s.floors_descended),
                 floors_ascended_goal=s.user_floors_ascended_goal,
             ),
             calories=Calories(

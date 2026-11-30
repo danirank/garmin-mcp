@@ -17,7 +17,7 @@ All analysis and recommendations belong to the consuming agent.
 | `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily?calendarDate=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily?startDate=&endDate=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities?startDate=&endDate=&start=&limit=` | Implemented; verified locally against real data (2026-11-30) |
-| `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Planned |
+| `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Implemented; verified locally against real data (2026-11-30) |
 | `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
 
 Garmin's Personal API does not expose training readiness, training status or recovery time.
@@ -36,6 +36,13 @@ instead of failing the whole call.
 newest first, capped at 50 with a `truncated` flag. GPS coordinates, `locationName` and owner
 details (name, id, profile images) are never returned. Note that Garmin's default activity
 names often include the place (e.g. "<City> Running"); names are returned as Garmin stores them.
+
+`get_activity_details` takes the `activity_id` as a string of digits (Garmin ids exceed the
+safe integer range of some JSON clients) and adds running dynamics, power range, device
+temperature (wrist sensor, so usually well above air temperature), training effect messages,
+self-reported RPE (1-10) and feel, and run/walk segments. The Personal API has no lap,
+HR-zone or weather sub-resources for activities (they return 404); `/details` exists but is a
+per-sample time series plus GPS track and is deliberately not exposed.
 
 ## Architecture
 

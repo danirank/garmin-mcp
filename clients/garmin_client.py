@@ -46,6 +46,7 @@ DAILY_SUMMARY_PATH = "/usersummary-service/usersummary/daily"
 HRV_DAILY_PATH = "/hrv-service/hrv/{date}"
 BODY_BATTERY_DAILY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
 ACTIVITIES_SEARCH_PATH = "/activitylist-service/activities/search/activities"
+ACTIVITY_PATH = "/activity-service/activity/{activity_id}"
 
 
 class GarminClient:
@@ -117,6 +118,11 @@ class GarminClient:
         if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
             raise GarminResponseError("Garmin returned an unexpected activity list payload shape.")
         return data
+
+    def get_activity(self, activity_id: int) -> dict[str, Any] | None:
+        """Return one activity's summary, or None if Garmin returns no content."""
+        data = self.get_json(ACTIVITY_PATH.format(activity_id=activity_id))
+        return _object_or_none(data, "activity")
 
     def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         """GET a Personal API path and return decoded JSON, or None for an empty response."""

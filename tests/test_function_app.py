@@ -20,6 +20,7 @@ def functions() -> dict:
         ("get_daily_health", ["date"]),
         ("get_recovery", ["date"]),
         ("get_activities", ["start_date", "end_date"]),
+        ("get_activity_details", ["activity_id"]),
     ],
 )
 def test_tool_is_registered_as_mcp_tool(
@@ -36,4 +37,4 @@ def test_tool_is_registered_as_mcp_tool(
     for prop in properties:
         assert prop["propertyType"] == "string"
         assert prop["isRequired"] is True
-        assert "YYYY-MM-DD" in prop["description"]
+        assert prop["description"]

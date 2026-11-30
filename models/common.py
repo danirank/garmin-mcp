@@ -52,6 +52,18 @@ def snake_case(name: str) -> str:
     return _CAMEL_BOUNDARY.sub("_", name).lower()
 
 
+def round_seconds(value: float | None) -> int | None:
+    return None if value is None else round(value)
+
+
+def round_1(value: float | None) -> float | None:
+    return None if value is None else round(value, 1)
+
+
+def round_2(value: float | None) -> float | None:
+    return None if value is None else round(value, 2)
+
+
 class GarminModel(BaseModel):
     """Base for Garmin response models: unknown fields ignored, all fields optional."""
 

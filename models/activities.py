@@ -15,7 +15,15 @@ from datetime import date, datetime
 
 from pydantic import Field
 
-from models.common import GarminModel, LocalTimestamp, OutputModel, UtcTimestamp
+from models.common import (
+    GarminModel,
+    LocalTimestamp,
+    OutputModel,
+    UtcTimestamp,
+    round_1,
+    round_2,
+    round_seconds,
+)
 
 # ---------------------------------------------------------------------------
 # Garmin response
@@ -68,18 +76,6 @@ class GarminActivity(GarminModel):
 # ---------------------------------------------------------------------------
 # Tool output
 # ---------------------------------------------------------------------------
-
-
-def _seconds(value: float | None) -> int | None:
-    return None if value is None else round(value)
-
-
-def _one_decimal(value: float | None) -> float | None:
-    return None if value is None else round(value, 1)
-
-
-def _two_decimals(value: float | None) -> float | None:
-    return None if value is None else round(value, 2)
 
 
 class HeartRateZones(OutputModel):
@@ -135,11 +131,11 @@ class ActivitySummary(OutputModel):
         heart_rate_zones = None
         if any(zone is not None for zone in zones):
             heart_rate_zones = HeartRateZones(
-                zone_1_seconds=_seconds(zones[0]),
-                zone_2_seconds=_seconds(zones[1]),
-                zone_3_seconds=_seconds(zones[2]),
-                zone_4_seconds=_seconds(zones[3]),
-                zone_5_seconds=_seconds(zones[4]),
+                zone_1_seconds=round_seconds(zones[0]),
+                zone_2_seconds=round_seconds(zones[1]),
+                zone_3_seconds=round_seconds(zones[2]),
+                zone_4_seconds=round_seconds(zones[3]),
+                zone_5_seconds=round_seconds(zones[4]),
             )
         return cls(
             activity_id=a.activity_id,
@@ -147,25 +143,25 @@ class ActivitySummary(OutputModel):
             type=a.activity_type.type_key if a.activity_type else None,
             start_utc=a.start_time_gmt,
             start_local=a.start_time_local,
-            duration_seconds=_seconds(a.duration),
-            moving_duration_seconds=_seconds(a.moving_duration),
-            elapsed_duration_seconds=_seconds(a.elapsed_duration),
-            distance_meters=_one_decimal(a.distance),
-            calories_kcal=_one_decimal(a.calories),
-            avg_heart_rate_bpm=_one_decimal(a.average_hr),
-            max_heart_rate_bpm=_one_decimal(a.max_hr),
-            avg_speed_mps=_two_decimals(a.average_speed),
-            max_speed_mps=_two_decimals(a.max_speed),
-            elevation_gain_meters=_one_decimal(a.elevation_gain),
-            elevation_loss_meters=_one_decimal(a.elevation_loss),
-            avg_power_watts=_one_decimal(a.avg_power),
-            normalized_power_watts=_one_decimal(a.norm_power),
-            avg_running_cadence_spm=_one_decimal(a.average_running_cadence),
+            duration_seconds=round_seconds(a.duration),
+            moving_duration_seconds=round_seconds(a.moving_duration),
+            elapsed_duration_seconds=round_seconds(a.elapsed_duration),
+            distance_meters=round_1(a.distance),
+            calories_kcal=round_1(a.calories),
+            avg_heart_rate_bpm=round_1(a.average_hr),
+            max_heart_rate_bpm=round_1(a.max_hr),
+            avg_speed_mps=round_2(a.average_speed),
+            max_speed_mps=round_2(a.max_speed),
+            elevation_gain_meters=round_1(a.elevation_gain),
+            elevation_loss_meters=round_1(a.elevation_loss),
+            avg_power_watts=round_1(a.avg_power),
+            normalized_power_watts=round_1(a.norm_power),
+            avg_running_cadence_spm=round_1(a.average_running_cadence),
             steps=a.steps,
-            aerobic_training_effect=_one_decimal(a.aerobic_training_effect),
-            anaerobic_training_effect=_one_decimal(a.anaerobic_training_effect),
+            aerobic_training_effect=round_1(a.aerobic_training_effect),
+            anaerobic_training_effect=round_1(a.anaerobic_training_effect),
             training_effect_label=a.training_effect_label,
-            training_load=_one_decimal(a.activity_training_load),
+            training_load=round_1(a.activity_training_load),
             body_battery_impact=a.difference_body_battery,
             moderate_intensity_minutes=a.moderate_intensity_minutes,
             vigorous_intensity_minutes=a.vigorous_intensity_minutes,
