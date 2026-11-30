@@ -13,14 +13,18 @@ All analysis and recommendations belong to the consuming agent.
 
 | Tool | Garmin endpoint | Status |
 |---|---|---|
-| `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented, unit tested; not yet verified against real data |
-| `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily` | Planned |
-| `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily` | Planned |
+| `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented; verified locally against real data (2026-11-30) |
+| `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily?calendarDate=` | Implemented; verified locally against real data (2026-11-30) |
+| `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily` | Planned (HRV is not part of the sleep or daily summary responses) |
 | `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities` | Planned |
 | `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Planned |
 | `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
 
 Garmin's Personal API does not expose training readiness, training status or recovery time.
+
+`get_daily_health` includes the day's Body Battery summary (highest, lowest, most recent, at
+wake, charged, drained). For the current day its values are partial, up to the last sync.
+Garmin's negative stress levels (-1/-2, "not enough data"/"activity") are returned as `null`.
 
 ## Architecture
 
@@ -68,6 +72,8 @@ reminder about a week before expiry; create a new key and update the setting.
 ### Tool output conventions
 
 - Success: `{"data": {...}}`. Failure: `{"error": {"code": "...", "message": "..."}}`.
+- All keys are snake_case, including keys that come from Garmin (e.g. sleep score names such as
+  `rem_percentage`).
 - Units are part of field names (`*_seconds`, `*_bpm`, `*_percent`, `*_brpm`).
 - `*_utc` timestamps are ISO 8601 UTC. `*_local` timestamps are the wall-clock time where the
   data was recorded (no offset).
@@ -96,18 +102,18 @@ reminder about a week before expiry; create a new key and update the setting.
 
 ### Prerequisites
 
-- Python 3.12
+- Python 3.12 or 3.13 (use the same version locally as in Azure)
 - [Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local)
   4.0.7030 or later (required by the MCP extension)
 - [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) storage emulator
-  (`npm install -g azurite`)
+  (`npm install -g azurite`, or run it without installing via `npx -y azurite`)
 - Node.js, for MCP Inspector (`npx @modelcontextprotocol/inspector`)
 
 ### Setup
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
+python3.12 -m venv .venv          # Windows: py -3.13 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt pytest ruff
 
 cp local.settings.example.json local.settings.json
@@ -118,7 +124,7 @@ cp local.settings.example.json local.settings.json
 
 ```bash
 # Terminal 1: storage emulator
-azurite --silent --location .azurite
+azurite --silent --location .azurite      # or: npx -y azurite --silent --location .azurite
 
 # Terminal 2: Function App
 source .venv/bin/activate
@@ -136,6 +142,14 @@ npx @modelcontextprotocol/inspector
 
 Choose transport **Streamable HTTP**, URL `http://localhost:7071/runtime/webhooks/mcp`, then
 **Connect** → **List Tools** → run `get_sleep` with a date such as `2026-11-29`.
+
+The Inspector also has a CLI mode, handy for quick checks:
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://localhost:7071/runtime/webhooks/mcp   --transport http --method tools/call --tool-name get_sleep --tool-arg date=2026-11-29
+```
+
+`local.settings.json` is read when the host starts: restart `func start` after changing it.
 
 ### Connect Claude Code
 

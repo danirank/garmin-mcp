@@ -83,7 +83,7 @@ def test_get_sleep_returns_compact_summary() -> None:
     }
     assert data["sleep_scores"] == {
         "overall": {"value": 84, "qualifier": "GOOD"},
-        "remPercentage": {"value": 27, "qualifier": "EXCELLENT"},
+        "rem_percentage": {"value": 27, "qualifier": "EXCELLENT"},
     }
     assert data["avg_heart_rate_bpm"] == 51.0
     assert data["lowest_spo2_percent"] == 89
@@ -231,3 +231,19 @@ def test_parse_arguments(context, expected) -> None:
 def test_parse_arguments_rejects_malformed_context(context: str) -> None:
     with pytest.raises(ToolInputError):
         parse_arguments(context)
+
+
+@pytest.mark.parametrize(
+    ("garmin_key", "expected"),
+    [
+        ("overall", "overall"),
+        ("totalDuration", "total_duration"),
+        ("remPercentage", "rem_percentage"),
+        ("awakeCount", "awake_count"),
+    ],
+)
+def test_sleep_score_keys_are_snake_case(garmin_key: str, expected: str) -> None:
+    raw = {**SYNTHETIC_SLEEP, "sleepScores": {garmin_key: {"value": 1, "qualifierKey": "GOOD"}}}
+    summary = SleepSummary.from_garmin(date(2026, 11, 29), raw)
+    assert summary.sleep_scores is not None
+    assert list(summary.sleep_scores) == [expected]

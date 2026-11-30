@@ -2,16 +2,24 @@ from __future__ import annotations
 
 import json
 
+import pytest
 
-def test_get_sleep_is_registered_as_mcp_tool() -> None:
+
+@pytest.fixture(scope="module")
+def functions() -> dict:
     from function_app import app
 
-    functions = {function.get_function_name(): function for function in app.get_functions()}
-    assert "get_sleep" in functions
+    # get_functions() validates and may only be called once per FunctionApp.
+    return {function.get_function_name(): function for function in app.get_functions()}
 
-    bindings = [binding.get_dict_repr() for binding in functions["get_sleep"].get_bindings()]
+
+@pytest.mark.parametrize("tool_name", ["get_sleep", "get_daily_health"])
+def test_tool_is_registered_as_mcp_tool(functions: dict, tool_name: str) -> None:
+    assert tool_name in functions
+
+    bindings = [binding.get_dict_repr() for binding in functions[tool_name].get_bindings()]
     trigger = next(binding for binding in bindings if binding["type"] == "mcpToolTrigger")
-    assert trigger["toolName"] == "get_sleep"
+    assert trigger["toolName"] == tool_name
     assert trigger["description"]
     properties = json.loads(trigger["toolProperties"])
     assert properties == [

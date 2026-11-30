@@ -10,64 +10,32 @@ and None (JSON null) always means "no value from Garmin", never zero.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
-from typing import Annotated, Any
+from datetime import date, datetime
+from typing import Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import Field
 
-
-def _parse_timestamp(value: Any, *, utc: bool) -> datetime | None:
-    """Parse a Garmin timestamp.
-
-    The OpenAPI spec declares these fields as date-time strings while describing
-    them as milliseconds, so both epoch milliseconds and ISO 8601 are accepted.
-    GMT values become timezone-aware UTC datetimes. Local values become naive
-    datetimes holding the wall-clock time where the data was recorded.
-    """
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise ValueError("timestamp must not be a boolean")
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
-        value = int(value.strip())
-    if isinstance(value, int | float):
-        parsed = datetime.fromtimestamp(value / 1000, UTC)
-        return parsed if utc else parsed.replace(tzinfo=None)
-    if isinstance(value, str):
-        text = value.strip()
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-        parsed = datetime.fromisoformat(text)
-        if utc:
-            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
-        return parsed
-    raise ValueError("unsupported timestamp format")
+from models.common import (
+    GarminModel,
+    LocalTimestamp,
+    OutputModel,
+    UtcTimestamp,
+    snake_case,
+)
 
 
-UtcTimestamp = Annotated[
-    datetime | None, BeforeValidator(lambda value: _parse_timestamp(value, utc=True))
-]
-LocalTimestamp = Annotated[
-    datetime | None, BeforeValidator(lambda value: _parse_timestamp(value, utc=False))
-]
-
-
-class _GarminModel(BaseModel):
-    model_config = ConfigDict(extra="ignore", populate_by_name=True, frozen=True)
-
-
-class GarminSleepScoreItem(_GarminModel):
+class GarminSleepScoreItem(GarminModel):
     value: int | None = None
     qualifier_key: str | None = Field(default=None, alias="qualifierKey")
 
 
-class GarminNap(_GarminModel):
+class GarminNap(GarminModel):
     nap_time_sec: int | None = Field(default=None, alias="napTimeSec")
     nap_start_timestamp_gmt: UtcTimestamp = Field(default=None, alias="napStartTimestampGMT")
     nap_end_timestamp_gmt: UtcTimestamp = Field(default=None, alias="napEndTimestampGMT")
 
 
-class GarminDailySleep(_GarminModel):
+class GarminDailySleep(GarminModel):
     calendar_date: date | None = Field(default=None, alias="calendarDate")
     sleep_time_seconds: int | None = Field(default=None, alias="sleepTimeSeconds")
     nap_time_seconds: int | None = Field(default=None, alias="napTimeSeconds")
@@ -112,16 +80,12 @@ class GarminDailySleep(_GarminModel):
 # ---------------------------------------------------------------------------
 
 
-class _OutputModel(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-
-class SleepScore(_OutputModel):
+class SleepScore(OutputModel):
     value: int | None = Field(description="Score from 0 to 100.")
     qualifier: str | None = Field(description="Garmin label, e.g. EXCELLENT, GOOD, FAIR, POOR.")
 
 
-class SleepStageDurations(_OutputModel):
+class SleepStageDurations(OutputModel):
     total_sleep_seconds: int | None
     deep_seconds: int | None
     light_seconds: int | None
@@ -131,13 +95,13 @@ class SleepStageDurations(_OutputModel):
     naps_seconds: int | None
 
 
-class Nap(_OutputModel):
+class Nap(OutputModel):
     start_utc: datetime | None
     end_utc: datetime | None
     duration_seconds: int | None
 
 
-class SleepSummary(_OutputModel):
+class SleepSummary(OutputModel):
     calendar_date: date
     has_data: bool
     sleep_window_confirmed: bool | None = None
@@ -187,7 +151,7 @@ class SleepSummary(_OutputModel):
         scores = None
         if sleep.sleep_scores is not None:
             scores = {
-                name: SleepScore(value=item.value, qualifier=item.qualifier_key)
+                snake_case(name): SleepScore(value=item.value, qualifier=item.qualifier_key)
                 for name, item in sleep.sleep_scores.items()
             }
         naps = None

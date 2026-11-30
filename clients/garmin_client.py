@@ -42,6 +42,7 @@ CONNECT_TIMEOUT_SECONDS = 5.0
 USER_AGENT = "garmin-mcp/0.1"
 
 SLEEP_DAILY_PATH = "/sleep-service/sleep/dailySleep"
+DAILY_SUMMARY_PATH = "/usersummary-service/usersummary/daily"
 
 
 class GarminClient:
@@ -67,11 +68,12 @@ class GarminClient:
     def get_daily_sleep(self, calendar_date: date) -> dict[str, Any] | None:
         """Return the DailySleepDTO for a calendar date, or None if Garmin has no data."""
         data = self.get_json(SLEEP_DAILY_PATH, params={"date": calendar_date.isoformat()})
-        if data is None:
-            return None
-        if not isinstance(data, dict):
-            raise GarminResponseError("Garmin returned an unexpected sleep payload shape.")
-        return data
+        return _object_or_none(data, "sleep")
+
+    def get_daily_summary(self, calendar_date: date) -> dict[str, Any] | None:
+        """Return the daily user summary for a calendar date, or None if Garmin has no data."""
+        data = self.get_json(DAILY_SUMMARY_PATH, params={"calendarDate": calendar_date.isoformat()})
+        return _object_or_none(data, "daily summary")
 
     def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         """GET a Personal API path and return decoded JSON, or None for an empty response."""
@@ -144,6 +146,14 @@ class GarminClient:
             return error.retry_after
         backoff = self._backoff_base * (2**attempt)
         return backoff + random.uniform(0, backoff / 2)  # noqa: S311 - jitter, not crypto
+
+
+def _object_or_none(data: Any, what: str) -> dict[str, Any] | None:
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise GarminResponseError(f"Garmin returned an unexpected {what} payload shape.")
+    return data
 
 
 _client: GarminClient | None = None

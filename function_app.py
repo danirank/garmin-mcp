@@ -8,6 +8,7 @@ import logging
 
 import azure.functions as func
 
+from tools.daily_health import bp as daily_health_bp
 from tools.sleep import bp as sleep_bp
 
 # httpx logs full request URLs at INFO; keep third-party HTTP logging quiet.
@@ -16,3 +17,4 @@ for _name in ("httpx", "httpcore"):
 
 app = func.FunctionApp()
 app.register_blueprint(sleep_bp)
+app.register_blueprint(daily_health_bp)
