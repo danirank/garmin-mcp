@@ -13,7 +13,7 @@ def functions() -> dict:
     return {function.get_function_name(): function for function in app.get_functions()}
 
 
-@pytest.mark.parametrize("tool_name", ["get_sleep", "get_daily_health"])
+@pytest.mark.parametrize("tool_name", ["get_sleep", "get_daily_health", "get_recovery"])
 def test_tool_is_registered_as_mcp_tool(functions: dict, tool_name: str) -> None:
     assert tool_name in functions
 

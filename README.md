@@ -15,7 +15,7 @@ All analysis and recommendations belong to the consuming agent.
 |---|---|---|
 | `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented; verified locally against real data (2026-11-30) |
 | `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily?calendarDate=` | Implemented; verified locally against real data (2026-11-30) |
-| `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily` | Planned (HRV is not part of the sleep or daily summary responses) |
+| `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily?startDate=&endDate=` | Implemented; verified locally against real data (2026-11-30) |
 | `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities` | Planned |
 | `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Planned |
 | `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
@@ -25,6 +25,12 @@ Garmin's Personal API does not expose training readiness, training status or rec
 `get_daily_health` includes the day's Body Battery summary (highest, lowest, most recent, at
 wake, charged, drained). For the current day its values are partial, up to the last sync.
 Garmin's negative stress levels (-1/-2, "not enough data"/"activity") are returned as `null`.
+
+HRV is only available from the HRV endpoint, not from the sleep or daily summary responses.
+`get_recovery` returns the nightly HRV summary and baseline (in ms) but not the ~100 individual
+5-minute readings, plus the Body Battery level samples and events (sleep, recovery, activities)
+for the day. A 404 or empty response from one of the two sources sets that part to `null`
+instead of failing the whole call.
 
 ## Architecture
 

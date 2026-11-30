@@ -43,6 +43,8 @@ USER_AGENT = "garmin-mcp/0.1"
 
 SLEEP_DAILY_PATH = "/sleep-service/sleep/dailySleep"
 DAILY_SUMMARY_PATH = "/usersummary-service/usersummary/daily"
+HRV_DAILY_PATH = "/hrv-service/hrv/{date}"
+BODY_BATTERY_DAILY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
 
 
 class GarminClient:
@@ -74,6 +76,28 @@ class GarminClient:
         """Return the daily user summary for a calendar date, or None if Garmin has no data."""
         data = self.get_json(DAILY_SUMMARY_PATH, params={"calendarDate": calendar_date.isoformat()})
         return _object_or_none(data, "daily summary")
+
+    def get_hrv(self, calendar_date: date) -> dict[str, Any] | None:
+        """Return the overnight HRV report for a calendar date, or None if Garmin has no data."""
+        data = self.get_json(HRV_DAILY_PATH.format(date=calendar_date.isoformat()))
+        return _object_or_none(data, "HRV")
+
+    def get_body_battery_daily(self, calendar_date: date) -> dict[str, Any] | None:
+        """Return the Body Battery daily report for a calendar date, or None if absent."""
+        day = calendar_date.isoformat()
+        data = self.get_json(BODY_BATTERY_DAILY_PATH, params={"startDate": day, "endDate": day})
+        if data is None:
+            return None
+        if not isinstance(data, list):
+            raise GarminResponseError("Garmin returned an unexpected Body Battery payload shape.")
+        for report in data:
+            if not isinstance(report, dict):
+                raise GarminResponseError(
+                    "Garmin returned an unexpected Body Battery payload shape."
+                )
+            if report.get("date") in (None, day):
+                return report
+        return None
 
     def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         """GET a Personal API path and return decoded JSON, or None for an empty response."""
