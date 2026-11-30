@@ -1,0 +1,18 @@
+"""Azure Functions entry point for the Garmin MCP server.
+
+Tools are defined in blueprints under tools/ and exposed through the Azure
+Functions MCP extension at /runtime/webhooks/mcp (Streamable HTTP).
+"""
+
+import logging
+
+import azure.functions as func
+
+from tools.sleep import bp as sleep_bp
+
+# httpx logs full request URLs at INFO; keep third-party HTTP logging quiet.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
+app = func.FunctionApp()
+app.register_blueprint(sleep_bp)

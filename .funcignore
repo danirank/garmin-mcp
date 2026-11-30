@@ -1,0 +1,16 @@
+.git*
+.venv/
+.vscode/
+.idea/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+__azurite_db_*.json
+__blobstorage__/
+__queuestorage__/
+.azurite/
+local.settings.json
+local.settings.example.json
+tests/
+pyproject.toml
+README.md

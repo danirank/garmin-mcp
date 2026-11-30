@@ -1,0 +1,27 @@
+{
+  "version": "2.0",
+  "extensionBundle": {
+    "id": "Microsoft.Azure.Functions.ExtensionBundle",
+    "version": "[4.0.0, 5.0.0)"
+  },
+  "extensions": {
+    "mcp": {
+      "serverName": "garmin-mcp",
+      "serverVersion": "0.1.0",
+      "instructions": "Read-only access to the owner's personal Garmin Connect health and activity data. Tools return compact JSON. Durations are in seconds unless the field name says otherwise. Timestamps ending in _utc are UTC; timestamps ending in _local are the wall-clock time where the data was recorded. A null value means Garmin has no value; it never means zero."
+    }
+  },
+  "logging": {
+    "logLevel": {
+      "default": "Information",
+      "Host.Results": "Information",
+      "Function": "Information"
+    },
+    "applicationInsights": {
+      "samplingSettings": {
+        "isEnabled": true,
+        "excludedTypes": "Request"
+      }
+    }
+  }
+}

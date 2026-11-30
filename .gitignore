@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.python_packages/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Azure Functions local settings (contains secrets)
+local.settings.json
+
+# Azurite local storage emulator data
+__azurite_db_*.json
+__blobstorage__/
+__queuestorage__/
+.azurite/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Logs
+*.log

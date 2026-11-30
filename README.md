@@ -1,0 +1,191 @@
+# Garmin MCP Server
+
+A lightweight, serverless [Model Context Protocol](https://modelcontextprotocol.io) server that
+exposes **read-only** personal Garmin Connect health and activity data to AI agents such as
+Claude Code. It runs on Azure Functions (Python v2 programming model) using the official
+[Azure Functions MCP extension](https://learn.microsoft.com/azure/azure-functions/functions-bindings-mcp)
+over the Streamable HTTP transport.
+
+The server is strictly a data integration layer: it fetches, validates and compacts Garmin data.
+All analysis and recommendations belong to the consuming agent.
+
+## Status
+
+| Tool | Garmin endpoint | Status |
+|---|---|---|
+| `get_sleep(date)` | `GET /sleep-service/sleep/dailySleep` | Implemented, unit tested; not yet verified against real data |
+| `get_daily_health(date)` | `GET /usersummary-service/usersummary/daily` | Planned |
+| `get_recovery(date)` | `GET /hrv-service/hrv/{date}`, `GET /wellness-service/wellness/bodyBattery/reports/daily` | Planned |
+| `get_activities(start_date, end_date)` | `GET /activitylist-service/activities/search/activities` | Planned |
+| `get_activity_details(activity_id)` | `GET /activity-service/activity/{activityId}` | Planned |
+| `get_health_trends(start_date, end_date)` | `GET /usersummary-service/v2/dailysummaries` and related range endpoints | Planned |
+
+Garmin's Personal API does not expose training readiness, training status or recovery time.
+
+## Architecture
+
+```
+MCP client (Claude Code)
+   │  Streamable HTTP: /runtime/webhooks/mcp
+   ▼
+Azure Functions host + MCP extension
+   │  mcp_tool_trigger
+   ▼
+tools/          Tool definitions, input validation, structured errors
+models/         Pydantic models: Garmin response validation → compact tool output
+clients/        GarminClient: httpx, timeouts, bounded retries, 429 handling, error mapping
+authentication/ TokenProvider: personal API key → bearer token, in-memory cache
+   │  HTTPS
+   ▼
+Garmin Connect Personal API (https://personal.connectapi.garmin.com)
+```
+
+### Garmin authentication
+
+Garmin's [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api)
+is the official way for an individual to access their own data. The personal API key is
+exchanged for a bearer token:
+
+```
+POST /personalapitoken-service/personal-api/personal-api-key/token
+Authorization: ApiKey <personal-api-key>
+```
+
+The response body is the access token (a JWT). Tokens are valid for 24 hours, or until the key
+expires, and there are no refresh tokens. `TokenProvider`:
+
+- caches the token **in memory only**, per Function App instance;
+- renews it when less than one hour of validity remains (read from the JWT `exp` claim);
+- serialises renewal with a lock, so concurrent requests trigger a single token request;
+- renews once and retries when a data request returns HTTP 401 (e.g. a revoked token).
+
+Cold starts simply obtain a new token on first use. Multiple instances each hold their own
+token; no shared state or persistent storage is needed.
+
+Personal API keys expire after 30, 90, 180 or 365 days (chosen at creation). Garmin emails a
+reminder about a week before expiry; create a new key and update the setting.
+
+### Tool output conventions
+
+- Success: `{"data": {...}}`. Failure: `{"error": {"code": "...", "message": "..."}}`.
+- Units are part of field names (`*_seconds`, `*_bpm`, `*_percent`, `*_brpm`).
+- `*_utc` timestamps are ISO 8601 UTC. `*_local` timestamps are the wall-clock time where the
+  data was recorded (no offset).
+- `null` means Garmin has no value. It never means zero.
+- Error codes: `invalid_argument`, `configuration_error`, `authentication_failed`,
+  `bad_request`, `not_found`, `rate_limited`, `upstream_unavailable`, `invalid_response`,
+  `internal_error`.
+
+### Privacy
+
+- Garmin response bodies, tokens and API keys are never logged. Logs contain only endpoint
+  paths, HTTP status codes, timings and error codes.
+- No Garmin data is stored. There is no database or cache of health data.
+- Tests use synthetic data only. Never commit real Garmin responses.
+
+## Configuration
+
+| Setting | Required | Description |
+|---|---|---|
+| `GARMIN_PERSONAL_API_KEY` | Yes | Personal API key from [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken). In Azure, use a Key Vault reference. |
+| `GARMIN_API_BASE_URL` | No | Defaults to `https://personal.connectapi.garmin.com`. Use `https://personal.connectapi.garmin.cn` for accounts registered in China. |
+| `GARMIN_HTTP_TIMEOUT_SECONDS` | No | Read timeout for Garmin requests. Defaults to `20`. |
+| `AzureWebJobsStorage` | Yes | Functions host storage. Locally: `UseDevelopmentStorage=true` (Azurite). |
+
+## Local development
+
+### Prerequisites
+
+- Python 3.12
+- [Azure Functions Core Tools](https://learn.microsoft.com/azure/azure-functions/functions-run-local)
+  4.0.7030 or later (required by the MCP extension)
+- [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) storage emulator
+  (`npm install -g azurite`)
+- Node.js, for MCP Inspector (`npx @modelcontextprotocol/inspector`)
+
+### Setup
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt pytest ruff
+
+cp local.settings.example.json local.settings.json
+# Edit local.settings.json and set GARMIN_PERSONAL_API_KEY. The file is gitignored.
+```
+
+### Run
+
+```bash
+# Terminal 1: storage emulator
+azurite --silent --location .azurite
+
+# Terminal 2: Function App
+source .venv/bin/activate
+func start
+```
+
+The MCP endpoint is `http://localhost:7071/runtime/webhooks/mcp` (Streamable HTTP). No access
+key is required locally.
+
+### Verify with MCP Inspector
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
+Choose transport **Streamable HTTP**, URL `http://localhost:7071/runtime/webhooks/mcp`, then
+**Connect** → **List Tools** → run `get_sleep` with a date such as `2026-11-29`.
+
+### Connect Claude Code
+
+```bash
+claude mcp add --transport http garmin http://localhost:7071/runtime/webhooks/mcp
+```
+
+Then run `/mcp` in Claude Code to check the connection and ask, for example, "How did I sleep
+last night?".
+
+### Tests and linting
+
+```bash
+pytest
+ruff check .
+ruff format --check .
+```
+
+All Garmin HTTP traffic in the tests is mocked with `httpx.MockTransport`.
+
+## Deployment (planned, not yet provisioned)
+
+Target: Azure Functions **Flex Consumption** (HTTPS, scale to zero), with:
+
+- `GARMIN_PERSONAL_API_KEY` stored in **Azure Key Vault** and read through a Key Vault reference
+  with the Function App's **managed identity**;
+- identity-based host storage;
+- Application Insights without request/response bodies (the code never logs Garmin payloads).
+
+MCP endpoint authentication, in order:
+
+1. **Function access key**: the default. The MCP extension requires the `mcp_extension` system
+   key (`x-functions-key` header). Works with Claude Code:
+   `claude mcp add --transport http garmin https://<app>.azurewebsites.net/runtime/webhooks/mcp --header "x-functions-key: <key>"`.
+2. **Built-in MCP authorization with Microsoft Entra ID** (preview), for Claude web and mobile:
+   set `extensions.mcp.system.webhookAuthorizationLevel` to `Anonymous` in `host.json` and enable
+   App Service Authentication with Protected Resource Metadata. Microsoft Entra ID has no Dynamic
+   Client Registration, so Claude must use "Use your own OAuth client" with redirect URI
+   `https://claude.ai/api/mcp/auth_callback`.
+
+The endpoint must never be anonymous without one of these in place.
+
+## Project layout
+
+```
+function_app.py            Function App entry point; registers tool blueprints
+host.json                  Functions host, extension bundle and MCP server settings
+authentication/            Garmin token acquisition and caching
+clients/                   Garmin HTTP client and error types
+models/                    Pydantic models for Garmin responses and tool output
+tools/                     MCP tools (one blueprint per area) and shared helpers
+tests/                     pytest suite with mocked Garmin API
+```

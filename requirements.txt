@@ -1,0 +1,5 @@
+# Runtime dependencies deployed with the Function App.
+# Do not add azure-functions-worker; the platform manages it.
+azure-functions>=1.24.0,<3
+httpx>=0.28,<1
+pydantic>=2.7,<3
