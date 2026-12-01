@@ -1,0 +1,157 @@
+# Application: lint and test on every push that touches the code, deploy only from the
+# repository's default branch, then smoke-test the live MCP endpoint.
+#
+# Azure access uses OpenID Connect (no Azure password or client secret in GitHub).
+# Settings > Secrets and variables > Actions:
+#   Secrets:   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   Variables: AZURE_RESOURCE_GROUP
+# The Function App is found by its `application: garmin-mcp` tag, so deploy the
+# infrastructure (infra.yml) first. See README.md, "CI/CD with GitHub Actions".
+
+name: Application
+
+on:
+  push:
+    paths-ignore:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest ruff
+
+      - name: Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Pytest
+        run: pytest
+
+  deploy:
+    name: Deploy
+    needs: test
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Find Function App
+        id: app
+        run: |
+          name=$(az functionapp list \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query "[?tags.application=='garmin-mcp'].name | [0]" -o tsv)
+          if [ -z "$name" ]; then
+            echo "::error::No Function App tagged application=garmin-mcp in ${{ vars.AZURE_RESOURCE_GROUP }}. Run the Infrastructure workflow first."
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          host=$(az functionapp show -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "$name" --query defaultHostName -o tsv)
+          echo "endpoint=https://$host/runtime/webhooks/mcp" >> "$GITHUB_OUTPUT"
+
+      - name: Build package
+        # Same exclusions as `func azure functionapp publish`; dependencies are installed by
+        # the remote (Oryx) build on Azure from requirements.txt.
+        run: |
+          mkdir -p dist
+          rsync -a --exclude-from=.funcignore --exclude=dist ./ dist/
+          find dist -maxdepth 1 | sort
+
+      - name: Deploy to Flex Consumption
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ steps.app.outputs.name }}
+          package: dist
+          sku: flexconsumption
+          remote-build: true
+
+      - name: Smoke test MCP endpoint
+        env:
+          ENDPOINT: ${{ steps.app.outputs.endpoint }}
+        run: |
+          key=$(az functionapp keys list \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ steps.app.outputs.name }}" \
+            --query systemKeys.mcp_extension -o tsv)
+          echo "::add-mask::$key"
+          if [ -z "$key" ]; then
+            echo "::error::The mcp_extension system key was not found."
+            exit 1
+          fi
+
+          init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci-smoke-test","version":"1.0"}}}'
+          mcp() {
+            curl -sS --max-time 60 -X POST "$ENDPOINT" \
+              -H "Content-Type: application/json" \
+              -H "Accept: application/json, text/event-stream" \
+              "$@"
+          }
+
+          # The endpoint must reject calls without the key.
+          status=$(mcp -o /dev/null -w '%{http_code}' -d "$init")
+          if [ "$status" != "401" ]; then
+            echo "::error::Expected HTTP 401 without a key, got $status."
+            exit 1
+          fi
+
+          # Initialize (retry while the new deployment warms up), then list the tools.
+          for attempt in $(seq 1 10); do
+            if mcp -D headers.txt -o init.txt -H "x-functions-key: $key" -d "$init" \
+              && grep -q '"serverInfo"' init.txt; then
+              break
+            fi
+            echo "Attempt $attempt: endpoint not ready yet"
+            sleep 15
+          done
+          grep -q '"serverInfo"' init.txt || { echo "::error::initialize failed"; exit 1; }
+
+          session=$(grep -i '^mcp-session-id:' headers.txt | cut -d' ' -f2 | tr -d '\r')
+          session_header=()
+          if [ -n "$session" ]; then session_header=(-H "Mcp-Session-Id: $session"); fi
+
+          mcp -o /dev/null -H "x-functions-key: $key" "${session_header[@]}" \
+            -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          mcp -o tools.txt -H "x-functions-key: $key" "${session_header[@]}" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+
+          expected="get_sleep get_daily_health get_recovery get_activities get_activity_details get_health_trends"
+          for tool in $expected; do
+            grep -q "\"$tool\"" tools.txt || { echo "::error::Tool $tool is missing from tools/list"; exit 1; }
+          done
+          echo "All tools are registered: $expected" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,118 @@
+# Infrastructure: validate Bicep on every push that touches infra/, preview changes with
+# what-if, and deploy only from the repository's default branch.
+#
+# Azure access uses OpenID Connect (no Azure password or client secret in GitHub).
+# Settings > Secrets and variables > Actions:
+#   Secrets:   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#              KEYVAULT_ADMIN_PRINCIPAL_ID  your object id; gets Key Vault Secrets Officer
+#              (optional: when empty, no one is granted access to set the Garmin key)
+#   Variables: AZURE_RESOURCE_GROUP
+# See README.md, "CI/CD with GitHub Actions".
+
+name: Infrastructure
+
+on:
+  push:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEPLOYMENT_NAME: garmin-mcp-infra
+
+jobs:
+  validate:
+    name: Validate Bicep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and lint
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
+          az bicep lint --file infra/main.bicep
+
+  what-if:
+    name: What-if
+    needs: validate
+    runs-on: ubuntu-latest
+    # The environment gives one stable OIDC subject for every branch
+    # (repo:<owner>/<repo>:environment:production). Protection rules on the environment
+    # (required reviewers, branch restrictions) also apply to this job.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Preview changes
+        run: |
+          az deployment group what-if \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${DEPLOYMENT_NAME}" \
+            --parameters infra/main.bicepparam \
+            --parameters keyVaultAdminPrincipalId="${{ secrets.KEYVAULT_ADMIN_PRINCIPAL_ID }}" \
+            --no-pretty-print \
+            --result-format ResourceIdOnly \
+            > what-if.json
+          {
+            echo "### What-if for \`${{ vars.AZURE_RESOURCE_GROUP }}\`"
+            echo
+            echo '| Change | Resource |'
+            echo '|---|---|'
+            jq -r '.changes[] | "| \(.changeType) | `\(.resourceId | split("/providers/") | .[1:] | join("/providers/"))` |"' what-if.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy
+    needs: what-if
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Bicep
+        run: |
+          az deployment group create \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${DEPLOYMENT_NAME}" \
+            --parameters infra/main.bicepparam \
+            --parameters keyVaultAdminPrincipalId="${{ secrets.KEYVAULT_ADMIN_PRINCIPAL_ID }}" \
+            --query properties.outputs \
+            --output json > outputs.json
+          {
+            echo "### Deployed to \`${{ vars.AZURE_RESOURCE_GROUP }}\`"
+            echo
+            echo '| Output | Value |'
+            echo '|---|---|'
+            jq -r 'to_entries[] | "| \(.key) | `\(.value.value)` |"' outputs.json
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -196,27 +196,127 @@ ruff format --check .
 
 All Garmin HTTP traffic in the tests is mocked with `httpx.MockTransport`.
 
-## Deployment (planned, not yet provisioned)
+## Deployment
 
-Target: Azure Functions **Flex Consumption** (HTTPS, scale to zero), with:
+Infrastructure is defined in Bicep under [`infra/`](infra/) (not yet provisioned). It deploys
+into an existing resource group:
 
-- `GARMIN_PERSONAL_API_KEY` stored in **Azure Key Vault** and read through a Key Vault reference
-  with the Function App's **managed identity**;
-- identity-based host storage;
-- Application Insights without request/response bodies (the code never logs Garmin payloads).
+| Resource | Notes |
+|---|---|
+| User-assigned managed identity | Used for storage, Key Vault, Application Insights and the deployment package. No keys or connection strings anywhere. |
+| Storage account | Shared-key access disabled. Functions host state (identity-based `AzureWebJobsStorage__*`) and the Flex Consumption deployment container. |
+| Key Vault (RBAC) | Holds `garmin-personal-api-key`, read by the app through a Key Vault reference. The key is never passed through Bicep. |
+| Log Analytics + Application Insights | Local auth disabled; ingestion with Entra ID. The code never logs Garmin payloads. |
+| Flex Consumption plan (FC1) + Function App | Linux, Python 3.13 by default, HTTPS only, TLS 1.2, FTP/SCM basic auth disabled, max 10 instances. |
 
-MCP endpoint authentication, in order:
+### Deploy
+
+```bash
+az login
+az group create --name rg-garmin-mcp --location swedencentral
+
+az deployment group create \
+  --resource-group rg-garmin-mcp \
+  --parameters infra/main.bicepparam \
+  --parameters keyVaultAdminPrincipalId=$(az ad signed-in-user show --query id -o tsv)
+
+# Use the outputs of the deployment:
+az keyvault secret set --vault-name <keyVaultName> --name garmin-personal-api-key --value <key>
+func azure functionapp publish <functionAppName>
+```
+
+Preview changes first with `az deployment group what-if` and the same parameters. Validate the
+templates locally with `az bicep build --file infra/main.bicep` and
+`az bicep lint --file infra/main.bicep`. Flex Consumption Python versions per region:
+`az functionapp list-flexconsumption-runtimes --location <region> --runtime python`.
+
+`keyVaultAdminPrincipalId` grants you Key Vault Secrets Officer so that you can set the key.
+When the Garmin key expires, set a new secret version; the Function App picks it up without
+a redeploy (Key Vault references refresh within 24 hours, or restart the app).
+
+### MCP endpoint authentication
+
+The endpoint must never be anonymous without one of these in place. In order:
 
 1. **Function access key**: the default. The MCP extension requires the `mcp_extension` system
    key (`x-functions-key` header). Works with Claude Code:
-   `claude mcp add --transport http garmin https://<app>.azurewebsites.net/runtime/webhooks/mcp --header "x-functions-key: <key>"`.
-2. **Built-in MCP authorization with Microsoft Entra ID** (preview), for Claude web and mobile:
-   set `extensions.mcp.system.webhookAuthorizationLevel` to `Anonymous` in `host.json` and enable
+
+   ```bash
+   az functionapp keys list -g rg-garmin-mcp -n <functionAppName> --query systemKeys.mcp_extension -o tsv
+   claude mcp add --transport http garmin https://<app>.azurewebsites.net/runtime/webhooks/mcp --header "x-functions-key: <key>"
+   ```
+2. **Built-in MCP authorization with Microsoft Entra ID** (preview), for Claude web, mobile and
+   Desktop custom connectors, which cannot send custom headers: set
+   `extensions.mcp.system.webhookAuthorizationLevel` to `Anonymous` in `host.json` and enable
    App Service Authentication with Protected Resource Metadata. Microsoft Entra ID has no Dynamic
    Client Registration, so Claude must use "Use your own OAuth client" with redirect URI
-   `https://claude.ai/api/mcp/auth_callback`.
+   `https://claude.ai/api/mcp/auth_callback`. Not part of the Bicep templates yet.
 
-The endpoint must never be anonymous without one of these in place.
+### CI/CD with GitHub Actions
+
+| Workflow | Runs on | Jobs |
+|---|---|---|
+| [`infra.yml`](.github/workflows/infra.yml) | Push touching `infra/**` or the workflow, or manual | Bicep build + lint → what-if (summary in the run) → deploy |
+| [`app.yml`](.github/workflows/app.yml) | Push touching anything else except `*.md`, or manual | Ruff + pytest → deploy (remote build) → smoke test of the live MCP endpoint |
+
+Validation and tests run on every branch. **Deploy jobs run only on the repository's default
+branch.** Every job that logs in to Azure runs in the single `production` environment. The smoke test checks that a call without the key is
+rejected (HTTP 401) and that `tools/list` returns all six tools. The app workflow finds the
+Function App by its `application: garmin-mcp` tag, so deploy the infrastructure first.
+
+Azure access uses OpenID Connect: GitHub holds no password or client secret for Azure. The
+workflows read these settings (Settings → Secrets and variables → Actions):
+
+| Name | Kind | Value |
+|---|---|---|
+| `AZURE_CLIENT_ID` | Secret | Application (client) id of the `garmin-mcp-github` app registration |
+| `AZURE_TENANT_ID` | Secret | Entra ID tenant id |
+| `AZURE_SUBSCRIPTION_ID` | Secret | Azure subscription id |
+| `KEYVAULT_ADMIN_PRINCIPAL_ID` | Secret | Your own user object id (`az ad signed-in-user show --query id -o tsv`); gets Key Vault Secrets Officer so you can set the Garmin key |
+| `AZURE_RESOURCE_GROUP` | Variable | Resource group name, e.g. `rg-garmin-mcp` |
+
+The ids are not credentials on their own (login needs GitHub's OIDC token); keeping them as
+secrets masks them in logs. One-time setup (replace `<owner>/<repo>` and the resource group as
+needed):
+
+```bash
+RG=rg-garmin-mcp
+REPO=<owner>/<repo>
+SUB=$(az account show --query id -o tsv)
+az group create --name $RG --location swedencentral
+
+# Identity for GitHub Actions
+APP_ID=$(az ad app create --display-name garmin-mcp-github --query appId -o tsv)
+SP_ID=$(az ad sp create --id $APP_ID --query id -o tsv)
+
+# Trust the GitHub environment used by the workflows
+az ad app federated-credential create --id $APP_ID --parameters "{
+  \"name\": \"github-production\",
+  \"issuer\": \"https://token.actions.githubusercontent.com\",
+  \"subject\": \"repo:$REPO:environment:production\",
+  \"audiences\": [\"api://AzureADTokenExchange\"]
+}"
+
+# The templates create resources and role assignments in the resource group
+for role in "Contributor" "Role Based Access Control Administrator"; do
+  az role assignment create --assignee-object-id $SP_ID --assignee-principal-type ServicePrincipal \
+    --role "$role" --scope /subscriptions/$SUB/resourceGroups/$RG
+done
+
+# Repository secrets and variable read by the workflows
+gh secret set AZURE_CLIENT_ID --body $APP_ID
+gh secret set AZURE_TENANT_ID --body $(az account show --query tenantId -o tsv)
+gh secret set AZURE_SUBSCRIPTION_ID --body $SUB
+gh secret set KEYVAULT_ADMIN_PRINCIPAL_ID --body $(az ad signed-in-user show --query id -o tsv)
+gh variable set AZURE_RESOURCE_GROUP --body $RG
+```
+
+Then create the environment `production` under **Settings → Environments**. All jobs that
+log in to Azure (what-if and both deploys) use it, so one federated credential covers every
+branch. Rules you add to the environment apply to all of them: a required reviewer also gates
+what-if, and a branch restriction to the default branch stops what-if on other branches. After
+the first infrastructure deploy, set the Garmin key in Key Vault (see [Deploy](#deploy)); it is never
+handled by the workflows.
 
 ## Project layout
 
@@ -228,4 +328,6 @@ clients/                   Garmin HTTP client and error types
 models/                    Pydantic models for Garmin responses and tool output
 tools/                     MCP tools (one blueprint per area) and shared helpers
 tests/                     pytest suite with mocked Garmin API
+infra/                     Bicep templates for Azure (main.bicep, main.bicepparam)
+.github/workflows/          CI/CD: infra.yml (Bicep) and app.yml (code)
 ```
