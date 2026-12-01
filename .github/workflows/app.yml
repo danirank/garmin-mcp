@@ -74,16 +74,24 @@ jobs:
       - name: Find Function App
         id: app
         run: |
-          name=$(az functionapp list \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --query "[?tags.application=='garmin-mcp'].name | [0]" -o tsv)
+          # `az functionapp list` returns defaultHostName at the top level for Flex Consumption
+          # apps; `az functionapp show` nests it under properties, so read both from the list.
+          app_query="[?tags.application=='garmin-mcp'] | [0]"
+          name=$(az functionapp list -g "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query "$app_query.name" -o tsv)
+          host=$(az functionapp list -g "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query "$app_query.defaultHostName" -o tsv)
           if [ -z "$name" ]; then
             echo "::error::No Function App tagged application=garmin-mcp in ${{ vars.AZURE_RESOURCE_GROUP }}. Run the Infrastructure workflow first."
             exit 1
           fi
+          if [ -z "$host" ]; then
+            echo "::error::Could not read the default host name of $name."
+            exit 1
+          fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          host=$(az functionapp show -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "$name" --query defaultHostName -o tsv)
           echo "endpoint=https://$host/runtime/webhooks/mcp" >> "$GITHUB_OUTPUT"
+          echo "MCP endpoint: https://$host/runtime/webhooks/mcp"
 
       - name: Build package
         # Same exclusions as `func azure functionapp publish`; dependencies are installed by
